@@ -6,21 +6,27 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
 import android.widget.*
+import com.github.bhlangonijr.chesslib.Board
+import com.github.bhlangonijr.chesslib.Piece
+import com.github.bhlangonijr.chesslib.Side
+import com.github.bhlangonijr.chesslib.Square
+import com.github.bhlangonijr.chesslib.move.Move
 
 class MainActivity : Activity() {
 
     private val light = Color.rgb(238, 216, 181)
     private val dark = Color.rgb(181, 136, 99)
-    private val pieces = arrayOf(
-        "♜","♞","♝","♛","♚","♝","♞","♜",
-        "♟","♟","♟","♟","♟","♟","♟","♟",
-        "","","","","","","","",
-        "","","","","","","","",
-        "","","","","","","","",
-        "","","","","","","","",
-        "♙","♙","♙","♙","♙","♙","♙","♙",
-        "♖","♘","♗","♕","♔","♗","♘","♖"
-    )
+    private val selectedColor = Color.rgb(167, 139, 250)
+    private val targetColor = Color.rgb(115, 145, 100)
+
+    private var chess = Board()
+    private var selected: Square? = null
+    private var legalMoves = listOf<Move>()
+    private var moveCount = 0
+
+    private lateinit var boardView: GridLayout
+    private lateinit var info: TextView
+    private val cells = ArrayList<TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,42 +50,43 @@ class MainActivity : Activity() {
         val subtitle = TextView(this).apply {
             text = "CHESS • PLAY • ANALYZE"
             textSize = 11f
-            setTextColor(Color.rgb(167, 139, 250))
+            setTextColor(selectedColor)
             gravity = Gravity.CENTER
             setPadding(0, 4, 0, 24)
         }
         root.addView(subtitle)
 
-        val board = GridLayout(this).apply {
+        boardView = GridLayout(this).apply {
             columnCount = 8
             rowCount = 8
         }
 
-        val size = (resources.displayMetrics.widthPixels -
-            (32 * resources.displayMetrics.density).toInt()) / 8
+        val density = resources.displayMetrics.density
+        val size = ((resources.displayMetrics.widthPixels -
+            32 * density) / 8).toInt()
 
         for (i in 0 until 64) {
             val row = i / 8
             val col = i % 8
+            val square = squareAt(row, col)
 
-            val square = TextView(this).apply {
-                text = pieces[i]
+            val cell = TextView(this).apply {
                 textSize = 34f
                 gravity = Gravity.CENTER
-                setTextColor(if (row < 2) Color.BLACK else Color.WHITE)
-                setBackgroundColor(if ((row + col) % 2 == 0) light else dark)
+                setTextColor(Color.WHITE)
+                setOnClickListener { onSquareTap(square) }
             }
 
-            board.addView(square, GridLayout.LayoutParams().apply {
+            cells.add(cell)
+            boardView.addView(cell, GridLayout.LayoutParams().apply {
                 width = size
                 height = size
             })
         }
 
-        root.addView(board)
+        root.addView(boardView)
 
-        val info = TextView(this).apply {
-            text = "White to move"
+        info = TextView(this).apply {
             textSize = 16f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -92,21 +99,169 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
         }
 
-        listOf("New game", "Undo", "Analyze").forEach { label ->
-            val button = Button(this).apply {
-                text = label
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.rgb(55, 48, 75))
-            }
-            buttons.addView(button, LinearLayout.LayoutParams(
-                0, -48, 1f
-            ).apply {
-                setMargins(4, 0, 4, 0)
-            })
+        val newGame = makeButton("New game")
+        newGame.setOnClickListener {
+            chess = Board()
+            selected = null
+            legalMoves = emptyList()
+            moveCount = 0
+            renderBoard()
         }
 
+        val undo = makeButton("Undo")
+        undo.setOnClickListener {
+            if (moveCount > 0) {
+                chess.undoMove()
+                moveCount--
+                selected = null
+                legalMoves = emptyList()
+                renderBoard()
+            }
+        }
+
+        buttons.addView(newGame, LinearLayout.LayoutParams(0, dp(48), 1f))
+        buttons.addView(undo, LinearLayout.LayoutParams(0, dp(48), 1f))
         root.addView(buttons)
+
         setContentView(root)
+        renderBoard()
+    }
+
+    private fun makeButton(label: String): Button {
+        return Button(this).apply {
+            text = label
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(55, 48, 75))
+        }
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun squareAt(row: Int, col: Int): Square {
+        val file = ('A'.code + col).toChar()
+        val rank = 8 - row
+        return Square.valueOf("$file$rank")
+    }
+
+    private fun onSquareTap(square: Square) {
+        if (chess.isMated || chess.isStaleMate || chess.isDraw) return
+
+        val current = selected
+
+        if (current != null) {
+            val matching = legalMoves.filter {
+                it.from == current && it.to == square
+            }
+
+            if (matching.isNotEmpty()) {
+                val side = chess.sideToMove
+                val queen = if (side == Side.WHITE) {
+                    Piece.WHITE_QUEEN
+                } else {
+                    Piece.BLACK_QUEEN
+                }
+
+                val move = matching.firstOrNull {
+                    it.promotion == queen
+                } ?: matching.first()
+
+                if (chess.doMove(move)) {
+                    moveCount++
+                }
+
+                selected = null
+                legalMoves = emptyList()
+                renderBoard()
+                return
+            }
+        }
+
+        val piece = chess.getPiece(square)
+        val sideName = chess.sideToMove.name
+        val pieceName = piece.name
+
+        if (piece != Piece.NONE &&
+            pieceName.startsWith(sideName)) {
+            selected = square
+            legalMoves = chess.legalMoves().filter {
+                it.from == square
+            }
+        } else {
+            selected = null
+            legalMoves = emptyList()
+        }
+
+        renderBoard()
+    }
+
+    private fun pieceSymbol(piece: Piece): String {
+        return when (piece.name) {
+            "WHITE_KING" -> "♔"
+            "WHITE_QUEEN" -> "♕"
+            "WHITE_ROOK" -> "♖"
+            "WHITE_BISHOP" -> "♗"
+            "WHITE_KNIGHT" -> "♘"
+            "WHITE_PAWN" -> "♙"
+            "BLACK_KING" -> "♚"
+            "BLACK_QUEEN" -> "♛"
+            "BLACK_ROOK" -> "♜"
+            "BLACK_BISHOP" -> "♝"
+            "BLACK_KNIGHT" -> "♞"
+            "BLACK_PAWN" -> "♟"
+            else -> ""
+        }
+    }
+
+    private fun renderBoard() {
+        for (i in 0 until 64) {
+            val row = i / 8
+            val col = i % 8
+            val square = squareAt(row, col)
+            val piece = chess.getPiece(square)
+            val cell = cells[i]
+
+            cell.text = pieceSymbol(piece)
+            cell.setBackgroundColor(
+                if ((row + col) % 2 == 0) light else dark
+            )
+
+            if (selected == square) {
+                cell.setBackgroundColor(selectedColor)
+            } else if (legalMoves.any { it.to == square }) {
+                cell.setBackgroundColor(targetColor)
+            }
+
+            cell.setTextColor(
+                if (piece.name.startsWith("BLACK")) {
+                    Color.BLACK
+                } else {
+                    Color.WHITE
+                }
+            )
+        }
+
+        info.text = when {
+            chess.isMated ->
+                if (chess.sideToMove == Side.WHITE)
+                    "Checkmate — Black wins"
+                else
+                    "Checkmate — White wins"
+
+            chess.isStaleMate -> "Draw — Stalemate"
+
+            chess.isDraw -> "Draw"
+
+            chess.isKingAttacked ->
+                if (chess.sideToMove == Side.WHITE)
+                    "White is in check"
+                else
+                    "Black is in check"
+
+            chess.sideToMove == Side.WHITE -> "White to move"
+
+            else -> "Black to move"
+        }
     }
 }

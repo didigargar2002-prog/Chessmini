@@ -26,6 +26,8 @@ class MainActivity : Activity() {
     private var boardFlipped = false
 
     private lateinit var boardView: GridLayout
+    private lateinit var boardContainer: FrameLayout
+    private var boardCellSize = 0
     private lateinit var info: TextView
     private val cells = ArrayList<TextView>()
 
@@ -85,7 +87,16 @@ class MainActivity : Activity() {
             })
         }
 
-        root.addView(boardView)
+        boardCellSize = size
+        boardContainer = FrameLayout(this)
+        boardContainer.addView(
+            boardView,
+            FrameLayout.LayoutParams(size * 8, size * 8)
+        )
+        root.addView(
+            boardContainer,
+            LinearLayout.LayoutParams(size * 8, size * 8)
+        )
 
         info = TextView(this).apply {
             textSize = 16f
@@ -247,13 +258,38 @@ class MainActivity : Activity() {
     }
 
     private fun playMove(move: Move) {
-        val success = chess.doMove(move)
-        if (success) {
-            moveCount++
+        val movingPiece = chess.getPiece(move.from)
+        val capturedSquare = when {
+            chess.getPiece(move.to) != Piece.NONE -> move.to
+            movingPiece.name.endsWith("_PAWN") &&
+                move.from.toString()[0] != move.to.toString()[0] ->
+                Square.valueOf(
+                    "${move.to.toString()[0]}${move.from.toString()[1]}"
+                )
+            else -> null
         }
+        val capturedPiece = capturedSquare?.let { chess.getPiece(it) }
+
+        val success = chess.doMove(move)
+        if (success) moveCount++
+
         selected = null
         legalMoves = emptyList()
-        renderBoard(if (success) move.to else null)
+        renderBoard()
+
+        if (success) {
+            val movedPiece = chess.getPiece(move.to)
+            animateMove(
+                move,
+                if (move.promotion != null) movingPiece else movedPiece
+            )
+
+            if (capturedSquare != null && capturedPiece != null &&
+                capturedPiece != Piece.NONE
+            ) {
+                animateCapture(capturedSquare, capturedPiece)
+            }
+        }
     }
 
     private fun pieceSymbol(piece: Piece): String {
@@ -274,7 +310,122 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun renderBoard(animatedSquare: Square? = null) {
+    private fun cellIndexFor(square: Square): Int {
+        for (i in 0 until 64) {
+            if (squareForCell(i) == square) return i
+        }
+        return -1
+    }
+
+    private fun animatePiece(
+        from: Square,
+        to: Square,
+        piece: Piece,
+        duration: Long = 240L
+    ) {
+        val fromIndex = cellIndexFor(from)
+        val toIndex = cellIndexFor(to)
+        if (fromIndex < 0 || toIndex < 0 || piece == Piece.NONE) return
+
+        boardContainer.post {
+            val source = cells[fromIndex]
+            val destination = cells[toIndex]
+
+            val moving = TextView(this).apply {
+                text = pieceSymbol(piece)
+                textSize = 34f
+                gravity = Gravity.CENTER
+                setTextColor(
+                    if (piece.name.startsWith("BLACK")) Color.BLACK
+                    else Color.WHITE
+                )
+            }
+
+            boardContainer.addView(
+                moving,
+                FrameLayout.LayoutParams(boardCellSize, boardCellSize)
+            )
+
+            moving.x = source.x
+            moving.y = source.y
+            source.alpha = 1f
+            destination.alpha = 0f
+
+            moving.animate()
+                .x(destination.x)
+                .y(destination.y)
+                .setDuration(duration)
+                .withEndAction {
+                    boardContainer.removeView(moving)
+                    destination.alpha = 1f
+                }
+                .start()
+        }
+    }
+
+    private fun animateCapture(square: Square, piece: Piece) {
+        val index = cellIndexFor(square)
+        if (index < 0) return
+
+        boardContainer.post {
+            val cell = cells[index]
+            val fading = TextView(this).apply {
+                text = pieceSymbol(piece)
+                textSize = 34f
+                gravity = Gravity.CENTER
+                setTextColor(
+                    if (piece.name.startsWith("BLACK")) Color.BLACK
+                    else Color.WHITE
+                )
+            }
+
+            boardContainer.addView(
+                fading,
+                FrameLayout.LayoutParams(boardCellSize, boardCellSize)
+            )
+            fading.x = cell.x
+            fading.y = cell.y
+
+            fading.animate()
+                .alpha(0f)
+                .scaleX(0.65f)
+                .scaleY(0.65f)
+                .setDuration(220)
+                .withEndAction {
+                    boardContainer.removeView(fading)
+                }
+                .start()
+        }
+    }
+
+    private fun animateMove(move: Move, movedPiece: Piece) {
+        animatePiece(move.from, move.to, movedPiece)
+
+        val from = move.from.toString()
+        val to = move.to.toString()
+
+        if (from.length == 2 && to.length == 2 &&
+            from[1] == to[1] &&
+            kotlin.math.abs(from[0] - to[0]) == 2
+        ) {
+            val rank = from[1]
+            val rookFrom = if (to[0] > from[0]) "H$rank" else "A$rank"
+            val rookTo = if (to[0] > from[0]) "F$rank" else "D$rank"
+            val rook = if (movedPiece.name.startsWith("WHITE")) {
+                Piece.WHITE_ROOK
+            } else {
+                Piece.BLACK_ROOK
+            }
+
+            animatePiece(
+                Square.valueOf(rookFrom),
+                Square.valueOf(rookTo),
+                rook
+            )
+        }
+    }
+
+    private fun renderBoard() {
         for (i in 0 until 64) {
             val row = i / 8
             val col = i % 8
@@ -284,22 +435,6 @@ class MainActivity : Activity() {
 
             cell.text = pieceSymbol(piece)
 
-            cell.animate().cancel()
-            if (square == animatedSquare && piece != Piece.NONE) {
-                cell.scaleX = 0.65f
-                cell.scaleY = 0.65f
-                cell.alpha = 0f
-                cell.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .alpha(1f)
-                    .setDuration(180)
-                    .start()
-            } else {
-                cell.scaleX = 1f
-                cell.scaleY = 1f
-                cell.alpha = 1f
-            }
             cell.setBackgroundColor(
                 if ((row + col) % 2 == 0) light else dark
             )

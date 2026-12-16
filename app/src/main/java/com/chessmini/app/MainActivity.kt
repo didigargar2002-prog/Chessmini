@@ -23,6 +23,7 @@ class MainActivity : Activity() {
     private var selected: Square? = null
     private var legalMoves = listOf<Move>()
     private var moveCount = 0
+    private var boardFlipped = false
 
     private lateinit var boardView: GridLayout
     private lateinit var info: TextView
@@ -68,13 +69,13 @@ class MainActivity : Activity() {
         for (i in 0 until 64) {
             val row = i / 8
             val col = i % 8
-            val square = squareAt(row, col)
+            val square = squareForCell(i)
 
             val cell = TextView(this).apply {
                 textSize = 34f
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
-                setOnClickListener { onSquareTap(square) }
+                setOnClickListener { onSquareTap(squareForCell(i)) }
             }
 
             cells.add(cell)
@@ -119,9 +120,21 @@ class MainActivity : Activity() {
             }
         }
 
+        val rotate = makeButton("↻ Rotate")
+        rotate.setOnClickListener {
+            boardFlipped = !boardFlipped
+            renderBoard()
+        }
+
         buttons.addView(newGame, LinearLayout.LayoutParams(0, dp(48), 1f))
         buttons.addView(undo, LinearLayout.LayoutParams(0, dp(48), 1f))
         root.addView(buttons)
+
+        val rotateRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+        }
+        rotateRow.addView(rotate, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(rotateRow)
 
         setContentView(root)
         renderBoard()
@@ -143,6 +156,14 @@ class MainActivity : Activity() {
         val file = ('A'.code + col).toChar()
         val rank = 8 - row
         return Square.valueOf("$file$rank")
+    }
+
+    private fun squareForCell(index: Int): Square {
+        val visualRow = index / 8
+        val visualCol = index % 8
+        val row = if (boardFlipped) 7 - visualRow else visualRow
+        val col = if (boardFlipped) 7 - visualCol else visualCol
+        return squareAt(row, col)
     }
 
     private fun onSquareTap(square: Square) {
@@ -226,12 +247,13 @@ class MainActivity : Activity() {
     }
 
     private fun playMove(move: Move) {
-        if (chess.doMove(move)) {
+        val success = chess.doMove(move)
+        if (success) {
             moveCount++
         }
         selected = null
         legalMoves = emptyList()
-        renderBoard()
+        renderBoard(if (success) move.to else null)
     }
 
     private fun pieceSymbol(piece: Piece): String {
@@ -252,15 +274,32 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun renderBoard() {
+    private fun renderBoard(animatedSquare: Square? = null) {
         for (i in 0 until 64) {
             val row = i / 8
             val col = i % 8
-            val square = squareAt(row, col)
+            val square = squareForCell(i)
             val piece = chess.getPiece(square)
             val cell = cells[i]
 
             cell.text = pieceSymbol(piece)
+
+            cell.animate().cancel()
+            if (square == animatedSquare && piece != Piece.NONE) {
+                cell.scaleX = 0.65f
+                cell.scaleY = 0.65f
+                cell.alpha = 0f
+                cell.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .alpha(1f)
+                    .setDuration(180)
+                    .start()
+            } else {
+                cell.scaleX = 1f
+                cell.scaleY = 1f
+                cell.alpha = 1f
+            }
             cell.setBackgroundColor(
                 if ((row + col) % 2 == 0) light else dark
             )

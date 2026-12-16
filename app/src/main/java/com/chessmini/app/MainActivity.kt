@@ -157,23 +157,52 @@ class MainActivity : Activity() {
 
             if (matching.isNotEmpty()) {
                 val side = chess.sideToMove
-                val queen = if (side == Side.WHITE) {
-                    Piece.WHITE_QUEEN
+
+                val promotions = if (side == Side.WHITE) {
+                    listOf(
+                        Piece.WHITE_QUEEN,
+                        Piece.WHITE_ROOK,
+                        Piece.WHITE_BISHOP,
+                        Piece.WHITE_KNIGHT
+                    )
                 } else {
-                    Piece.BLACK_QUEEN
+                    listOf(
+                        Piece.BLACK_QUEEN,
+                        Piece.BLACK_ROOK,
+                        Piece.BLACK_BISHOP,
+                        Piece.BLACK_KNIGHT
+                    )
                 }
 
-                val move = matching.firstOrNull {
-                    it.promotion == queen
-                } ?: matching.first()
-
-                if (chess.doMove(move)) {
-                    moveCount++
+                val promotionMoves = matching.filter {
+                    it.promotion in promotions
                 }
 
-                selected = null
-                legalMoves = emptyList()
-                renderBoard()
+                if (promotionMoves.isNotEmpty()) {
+                    val labels = arrayOf(
+                        "Ферзь ♕",
+                        "Ладья ♖",
+                        "Слон ♗",
+                        "Конь ♘"
+                    )
+
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Превращение пешки")
+                        .setItems(labels) { _, which ->
+                            val chosen = promotionMoves.firstOrNull {
+                                it.promotion == promotions[which]
+                            }
+                            if (chosen != null) playMove(chosen)
+                        }
+                        .setOnCancelListener {
+                            selected = null
+                            legalMoves = emptyList()
+                            renderBoard()
+                        }
+                        .show()
+                } else {
+                    playMove(matching.first())
+                }
                 return
             }
         }
@@ -193,6 +222,15 @@ class MainActivity : Activity() {
             legalMoves = emptyList()
         }
 
+        renderBoard()
+    }
+
+    private fun playMove(move: Move) {
+        if (chess.doMove(move)) {
+            moveCount++
+        }
+        selected = null
+        legalMoves = emptyList()
         renderBoard()
     }
 

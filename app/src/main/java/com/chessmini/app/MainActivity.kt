@@ -409,8 +409,9 @@ class MainActivity : Activity() {
             score += if (piece.name.startsWith("BLACK")) value else -value
 
             // A small centre bonus encourages sensible development and control.
-            val fileDistance = kotlin.math.abs(square.file.ordinal - 3.5)
-            val rankDistance = kotlin.math.abs(square.rank.ordinal - 3.5)
+            val squareName = square.toString()
+            val fileDistance = kotlin.math.abs((squareName[0] - 'A').toDouble() - 3.5)
+            val rankDistance = kotlin.math.abs((squareName[1] - '1').toDouble() - 3.5)
             val centreBonus = (3.5 - (fileDistance + rankDistance) / 2.0) * 0.035
             if (piece.name.endsWith("_KNIGHT") || piece.name.endsWith("_BISHOP") ||
                 piece.name.endsWith("_PAWN")

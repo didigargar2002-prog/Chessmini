@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
 import android.widget.*
 import com.github.bhlangonijr.chesslib.Board
@@ -204,6 +205,21 @@ class MainActivity : Activity() {
         setContentView(rootLayout)
         renderBoard()
         rootLayout.post { resizeBoardForScreen() }
+    }
+
+    override fun onBackPressed() {
+        if (fullScreen) {
+            toggleFullScreen()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::rootLayout.isInitialized) {
+            rootLayout.post { resizeBoardForScreen() }
+        }
     }
 
     @Suppress("DEPRECATION")

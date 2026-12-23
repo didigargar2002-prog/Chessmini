@@ -347,27 +347,82 @@ class MainActivity : Activity() {
         val moves = chess.legalMoves()
         if (moves.isEmpty()) return null
 
-        fun value(piece: Piece): Int = when {
-            piece.name.endsWith("_QUEEN") -> 9
-            piece.name.endsWith("_ROOK") -> 5
-            piece.name.endsWith("_BISHOP") || piece.name.endsWith("_KNIGHT") -> 3
-            piece.name.endsWith("_PAWN") -> 1
-            else -> 0
+        // Two-ply minimax: choose a move while accounting for the opponent's
+        // strongest immediate reply. Small noise keeps the beginner bot imperfect.
+        var bestMove: Move? = null
+        var bestScore = Double.NEGATIVE_INFINITY
+
+        for (move in moves) {
+            if (!chess.doMove(move)) continue
+
+            var score = evaluatePositionForBlack()
+
+            if (!chess.isMated && !chess.isStaleMate && !chess.isDraw) {
+                val replies = chess.legalMoves()
+                var worstReply = Double.POSITIVE_INFINITY
+
+                for (reply in replies) {
+                    if (!chess.doMove(reply)) continue
+                    val replyScore = evaluatePositionForBlack()
+                    if (replyScore < worstReply) worstReply = replyScore
+                    chess.undoMove()
+
+                    // A forced mate is already the worst possible reply.
+                    if (worstReply <= -10000.0) break
+                }
+
+                if (worstReply.isFinite()) score = worstReply
+            }
+
+            chess.undoMove()
+
+            // Tiny randomness prevents identical play without overwhelming evaluation.
+            score += Random.nextDouble(0.0, 0.18)
+            if (score > bestScore) {
+                bestScore = score
+                bestMove = move
+            }
         }
 
-        // Beginner-level heuristic with noticeable randomness.
-        return moves.maxByOrNull { move ->
-            val moving = chess.getPiece(move.from)
-            val target = chess.getPiece(move.to)
-            val capture = if (target != Piece.NONE) value(target) else 0
-            val enPassant = if (moving.name.endsWith("_PAWN") &&
-                move.from.toString()[0] != move.to.toString()[0] &&
-                target == Piece.NONE
-            ) 1 else 0
-            val promotion = move.promotion?.let { value(it) } ?: 0
-            capture * 0.65 + enPassant * 0.65 + promotion * 0.8 +
-                Random.nextDouble(0.0, 3.2)
+        return bestMove
+    }
+
+    private fun evaluatePositionForBlack(): Double {
+        if (chess.isMated) {
+            return if (chess.sideToMove == Side.WHITE) 10000.0 else -10000.0
         }
+        if (chess.isDraw || chess.isStaleMate) return 0.0
+
+        fun pieceValue(piece: Piece): Double = when {
+            piece.name.endsWith("_QUEEN") -> 9.0
+            piece.name.endsWith("_ROOK") -> 5.0
+            piece.name.endsWith("_BISHOP") || piece.name.endsWith("_KNIGHT") -> 3.1
+            piece.name.endsWith("_PAWN") -> 1.0
+            else -> 0.0
+        }
+
+        var score = 0.0
+        for (square in Square.values()) {
+            val piece = chess.getPiece(square)
+            if (piece == Piece.NONE) continue
+            val value = pieceValue(piece)
+            score += if (piece.name.startsWith("BLACK")) value else -value
+
+            // A small centre bonus encourages sensible development and control.
+            val fileDistance = kotlin.math.abs(square.file.ordinal - 3.5)
+            val rankDistance = kotlin.math.abs(square.rank.ordinal - 3.5)
+            val centreBonus = (3.5 - (fileDistance + rankDistance) / 2.0) * 0.035
+            if (piece.name.endsWith("_KNIGHT") || piece.name.endsWith("_BISHOP") ||
+                piece.name.endsWith("_PAWN")
+            ) {
+                score += if (piece.name.startsWith("BLACK")) centreBonus else -centreBonus
+            }
+        }
+
+        if (chess.isKingAttacked) {
+            score += if (chess.sideToMove == Side.WHITE) 0.35 else -0.35
+        }
+        return score
     }
 
     private fun pieceSymbol(piece: Piece): String {

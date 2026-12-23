@@ -2,6 +2,8 @@ package com.chessmini.app
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
@@ -11,6 +13,7 @@ import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.Side
 import com.github.bhlangonijr.chesslib.Square
 import com.github.bhlangonijr.chesslib.move.Move
+import kotlin.random.Random
 
 class MainActivity : Activity() {
 
@@ -24,6 +27,9 @@ class MainActivity : Activity() {
     private var legalMoves = listOf<Move>()
     private var moveCount = 0
     private var boardFlipped = false
+    private var botEnabled = false
+    private var botThinking = false
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private lateinit var boardView: GridLayout
     private lateinit var boardContainer: FrameLayout
@@ -113,6 +119,8 @@ class MainActivity : Activity() {
 
         val newGame = makeButton("New game")
         newGame.setOnClickListener {
+            mainHandler.removeCallbacksAndMessages(null)
+            botThinking = false
             chess = Board()
             selected = null
             legalMoves = emptyList()
@@ -122,13 +130,32 @@ class MainActivity : Activity() {
 
         val undo = makeButton("Undo")
         undo.setOnClickListener {
+            mainHandler.removeCallbacksAndMessages(null)
+            botThinking = false
             if (moveCount > 0) {
                 chess.undoMove()
                 moveCount--
+                if (botEnabled && chess.sideToMove == Side.BLACK && moveCount > 0) {
+                    chess.undoMove()
+                    moveCount--
+                }
                 selected = null
                 legalMoves = emptyList()
                 renderBoard()
             }
+        }
+
+        val bot = makeButton("Бот: выкл.")
+        bot.setOnClickListener {
+            mainHandler.removeCallbacksAndMessages(null)
+            botEnabled = !botEnabled
+            botThinking = false
+            chess = Board()
+            selected = null
+            legalMoves = emptyList()
+            moveCount = 0
+            bot.text = if (botEnabled) "Бот: 500 Elo" else "Бот: выкл."
+            renderBoard()
         }
 
         val rotate = makeButton("↻ Rotate")
@@ -140,6 +167,10 @@ class MainActivity : Activity() {
         buttons.addView(newGame, LinearLayout.LayoutParams(0, dp(48), 1f))
         buttons.addView(undo, LinearLayout.LayoutParams(0, dp(48), 1f))
         root.addView(buttons)
+
+        val botRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        botRow.addView(bot, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(botRow)
 
         val rotateRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER
@@ -179,6 +210,7 @@ class MainActivity : Activity() {
 
     private fun onSquareTap(square: Square) {
         if (chess.isMated || chess.isStaleMate || chess.isDraw) return
+        if (botEnabled && (chess.sideToMove != Side.WHITE || botThinking)) return
 
         val current = selected
 
@@ -289,6 +321,52 @@ class MainActivity : Activity() {
             ) {
                 animateCapture(capturedSquare, capturedPiece)
             }
+
+            if (botEnabled && chess.sideToMove == Side.BLACK &&
+                !chess.isMated && !chess.isStaleMate && !chess.isDraw
+            ) {
+                botThinking = true
+                info.text = "Бот думает…"
+                mainHandler.postDelayed({
+                    if (botEnabled && chess.sideToMove == Side.BLACK &&
+                        !chess.isMated && !chess.isStaleMate && !chess.isDraw
+                    ) {
+                        val reply = chooseBotMove()
+                        botThinking = false
+                        if (reply != null) playMove(reply) else renderBoard()
+                    } else {
+                        botThinking = false
+                        renderBoard()
+                    }
+                }, 550L)
+            }
+        }
+    }
+
+    private fun chooseBotMove(): Move? {
+        val moves = chess.legalMoves()
+        if (moves.isEmpty()) return null
+
+        fun value(piece: Piece): Int = when {
+            piece.name.endsWith("_QUEEN") -> 9
+            piece.name.endsWith("_ROOK") -> 5
+            piece.name.endsWith("_BISHOP") || piece.name.endsWith("_KNIGHT") -> 3
+            piece.name.endsWith("_PAWN") -> 1
+            else -> 0
+        }
+
+        // Beginner-level heuristic with noticeable randomness.
+        return moves.maxByOrNull { move ->
+            val moving = chess.getPiece(move.from)
+            val target = chess.getPiece(move.to)
+            val capture = if (target != Piece.NONE) value(target) else 0
+            val enPassant = if (moving.name.endsWith("_PAWN") &&
+                move.from.toString()[0] != move.to.toString()[0] &&
+                target == Piece.NONE
+            ) 1 else 0
+            val promotion = move.promotion?.let { value(it) } ?: 0
+            capture * 0.65 + enPassant * 0.65 + promotion * 0.8 +
+                Random.nextDouble(0.0, 3.2)
         }
     }
 

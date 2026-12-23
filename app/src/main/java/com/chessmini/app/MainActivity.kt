@@ -7,6 +7,9 @@ import android.os.Looper
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
+import android.view.View
+import android.content.pm.ActivityInfo
+import android.graphics.drawable.GradientDrawable
 import android.widget.*
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
@@ -29,6 +32,14 @@ class MainActivity : Activity() {
     private var boardFlipped = false
     private var botEnabled = false
     private var botThinking = false
+    private var fullScreen = false
+    private lateinit var rootLayout: LinearLayout
+    private lateinit var titleView: TextView
+    private lateinit var subtitleView: TextView
+    private lateinit var controlsRow: LinearLayout
+    private lateinit var botRow: LinearLayout
+    private lateinit var rotateRow: LinearLayout
+    private lateinit var fullScreenButton: Button
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private lateinit var boardView: GridLayout
@@ -40,30 +51,30 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val root = LinearLayout(this).apply {
+        rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(16, 24, 16, 16)
+            gravity = Gravity.CENTER
+            setPadding(12, 12, 12, 12)
             setBackgroundColor(Color.rgb(16, 17, 22))
         }
 
-        val title = TextView(this).apply {
+        titleView = TextView(this).apply {
             text = "ChessMini"
             textSize = 30f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }
-        root.addView(title)
+        rootLayout.addView(titleView)
 
-        val subtitle = TextView(this).apply {
+        subtitleView = TextView(this).apply {
             text = "CHESS • PLAY • ANALYZE"
             textSize = 11f
             setTextColor(selectedColor)
             gravity = Gravity.CENTER
             setPadding(0, 4, 0, 24)
         }
-        root.addView(subtitle)
+        rootLayout.addView(subtitleView)
 
         boardView = GridLayout(this).apply {
             columnCount = 8
@@ -80,8 +91,9 @@ class MainActivity : Activity() {
             val square = squareForCell(i)
 
             val cell = TextView(this).apply {
-                textSize = 34f
+                textSize = 39f
                 gravity = Gravity.CENTER
+                includeFontPadding = false
                 setTextColor(Color.WHITE)
                 setOnClickListener { onSquareTap(squareForCell(i)) }
             }
@@ -94,12 +106,20 @@ class MainActivity : Activity() {
         }
 
         boardCellSize = size
-        boardContainer = FrameLayout(this)
+        boardContainer = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(24, 25, 30))
+                setStroke(dp(3), Color.rgb(225, 190, 130))
+                cornerRadius = dp(5).toFloat()
+            }
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            clipToPadding = true
+        }
         boardContainer.addView(
             boardView,
             FrameLayout.LayoutParams(size * 8, size * 8)
         )
-        root.addView(
+        rootLayout.addView(
             boardContainer,
             LinearLayout.LayoutParams(size * 8, size * 8)
         )
@@ -110,9 +130,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, 24, 0, 16)
         }
-        root.addView(info)
+        rootLayout.addView(info)
 
-        val buttons = LinearLayout(this).apply {
+        controlsRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             orientation = LinearLayout.HORIZONTAL
         }
@@ -164,22 +184,86 @@ class MainActivity : Activity() {
             renderBoard()
         }
 
-        buttons.addView(newGame, LinearLayout.LayoutParams(0, dp(48), 1f))
-        buttons.addView(undo, LinearLayout.LayoutParams(0, dp(48), 1f))
-        root.addView(buttons)
+        controlsRow.addView(newGame, LinearLayout.LayoutParams(0, dp(48), 1f))
+        controlsRow.addView(undo, LinearLayout.LayoutParams(0, dp(48), 1f))
+        rootLayout.addView(controlsRow)
 
-        val botRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        botRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
         botRow.addView(bot, LinearLayout.LayoutParams(-1, dp(48)))
-        root.addView(botRow)
+        rootLayout.addView(botRow)
 
-        val rotateRow = LinearLayout(this).apply {
+        rotateRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER
         }
-        rotateRow.addView(rotate, LinearLayout.LayoutParams(-1, dp(48)))
-        root.addView(rotateRow)
+        rotateRow.addView(rotate, LinearLayout.LayoutParams(0, dp(48), 1f))
+        fullScreenButton = makeButton("⛶ На весь экран")
+        fullScreenButton.setOnClickListener { toggleFullScreen() }
+        rotateRow.addView(fullScreenButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        rootLayout.addView(rotateRow)
 
-        setContentView(root)
+        setContentView(rootLayout)
         renderBoard()
+        rootLayout.post { resizeBoardForScreen() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun toggleFullScreen() {
+        fullScreen = !fullScreen
+        if (fullScreen) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            )
+            titleView.visibility = View.GONE
+            subtitleView.visibility = View.GONE
+            info.visibility = View.GONE
+            controlsRow.visibility = View.GONE
+            botRow.visibility = View.GONE
+            rotateRow.visibility = View.GONE
+            rootLayout.setPadding(0, 0, 0, 0)
+            fullScreenButton.text = "⤢"
+        } else {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            titleView.visibility = View.VISIBLE
+            subtitleView.visibility = View.VISIBLE
+            info.visibility = View.VISIBLE
+            controlsRow.visibility = View.VISIBLE
+            botRow.visibility = View.VISIBLE
+            rotateRow.visibility = View.VISIBLE
+            rootLayout.setPadding( dp(12), dp(12), dp(12), dp(12))
+            fullScreenButton.text = "⛶ На весь экран"
+        }
+        rootLayout.post { resizeBoardForScreen() }
+    }
+
+    private fun resizeBoardForScreen() {
+        if (!::boardView.isInitialized || !::boardContainer.isInitialized) return
+        val availableWidth = rootLayout.width - rootLayout.paddingLeft - rootLayout.paddingRight
+        val availableHeight = rootLayout.height - rootLayout.paddingTop - rootLayout.paddingBottom
+        val boardSize = if (fullScreen) {
+            minOf(availableWidth, availableHeight)
+        } else {
+            minOf(availableWidth, dp(430))
+        }.coerceAtLeast(dp(240))
+        val innerSize = boardSize - dp(6)
+        boardCellSize = innerSize / 8
+        val actualSize = boardCellSize * 8 + dp(6)
+        val cellSize = boardCellSize
+        for (i in 0 until 64) {
+            val params = boardView.getChildAt(i).layoutParams as GridLayout.LayoutParams
+            params.width = cellSize
+            params.height = cellSize
+            boardView.getChildAt(i).layoutParams = params
+            (boardView.getChildAt(i) as TextView).textSize = (cellSize / resources.displayMetrics.density * 0.72f).coerceIn(22f, 54f)
+        }
+        boardView.layoutParams = FrameLayout.LayoutParams(cellSize * 8, cellSize * 8, Gravity.CENTER)
+        boardContainer.layoutParams = LinearLayout.LayoutParams(actualSize, actualSize).apply {
+            gravity = Gravity.CENTER
+        }
     }
 
     private fun makeButton(label: String): Button {

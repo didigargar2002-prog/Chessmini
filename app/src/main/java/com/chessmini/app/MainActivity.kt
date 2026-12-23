@@ -404,7 +404,8 @@ class MainActivity : Activity() {
         val from = move.from.toString()
         val to = move.to.toString()
 
-        if (from.length == 2 && to.length == 2 &&
+        if (movedPiece.name.endsWith("_KING") &&
+            from.length == 2 && to.length == 2 &&
             from[1] == to[1] &&
             kotlin.math.abs(from[0] - to[0]) == 2
         ) {
